@@ -1,13 +1,26 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useShopStore } from "./hooks/useShopStore";
 import ShopPicker from "./components/ShopPicker";
 import HeaderNav from "./components/HeaderNav";
 import StockModule from "./components/StockModule";
 import SupplierLedgerModule from "./components/SupplierLedgerModule";
 
+// Route lives in the URL hash (#/<shopId>/<tab>) so the browser Back button steps through screens.
+const readRoute = () => {
+  const [, id, tab] = window.location.hash.slice(1).split("/");
+  return { shopId: id || null, activeTab: tab === "suppliers" ? "suppliers" : "stock" };
+};
+
 export default function Dashboard({ user, onSignOut }) {
-  const [activeTab, setActiveTab] = useState("stock");
-  const [shopId, setShopId] = useState(null);
+  const [route, setRoute] = useState(readRoute);
+  useEffect(() => {
+    const onChange = () => setRoute(readRoute());
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  const { shopId, activeTab } = route;
+  const setShopId = (id) => (window.location.hash = id ? `/${id}/stock` : "/");
+  const setActiveTab = (tab) => (window.location.hash = `/${shopId}/${tab}`);
   const {
     shops,
     addShop,
