@@ -17,8 +17,17 @@ export default function Login() {
     setError("");
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
-    } catch {
-      setError("Wrong email or password.");
+    } catch (err) {
+      const code = err?.code || "";
+      setError(
+        code === "auth/network-request-failed"
+          ? "No internet connection. Check your network and try again."
+          : code === "auth/too-many-requests"
+            ? "Too many attempts. Wait a few minutes, then try again."
+            : code === "auth/invalid-api-key" || code === "auth/configuration-not-found"
+              ? "The app is not configured correctly (Firebase keys). Contact the administrator."
+              : "Wrong email or password."
+      );
     }
     setBusy(false);
   };

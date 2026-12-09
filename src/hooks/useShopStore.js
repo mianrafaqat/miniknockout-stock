@@ -3,6 +3,7 @@ import {
   collection,
   addDoc,
   updateDoc,
+  deleteDoc,
   setDoc,
   doc,
   writeBatch,
@@ -12,9 +13,14 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
+import { reversePurchase } from "../lib/purchaseStock";
+import { today } from "../lib/salesMonth";
 
 const created = (r) => r.createdAt?.toMillis?.() ?? Infinity; // pending server timestamps sort last
 const byCreated = (a, b) => created(a) - created(b);
+// Same date: bills (credit) before payments (debit), so the running balance never dips below the bill's own payment.
+const byLedger = (a, b) =>
+  String(a.date).localeCompare(String(b.date)) || (Number(b.credit) > 0) - (Number(a.credit) > 0) || byCreated(a, b);
 const byDate = (key) => (a, b) => String(a[key]).localeCompare(String(b[key])) || byCreated(a, b);
 
 export function useShopStore(shopId, uid) {
@@ -24,7 +30,8 @@ export function useShopStore(shopId, uid) {
   const [rawLedgerEntries, setLedgerEntries] = useState([]);
   const [rawDaily, setDaily] = useState([]);
   const [shops, setShops] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState({ shops: false, ledger: false });
+  const loading = !(ready.shops && ready.ledger);
   const [error, setError] = useState("");
 
   const mine = (rows) => rows.filter((r) => r.shopId === shopId);
@@ -33,19 +40,22 @@ export function useShopStore(shopId, uid) {
   const counts = useMemo(() => mine(rawCounts).sort(byDate("countDate")), [rawCounts, shopId]);
   const suppliers = useMemo(() => mine(rawSuppliers).sort(byCreated), [rawSuppliers, shopId]);
   const daily = useMemo(() => mine(rawDaily), [rawDaily, shopId]);
-  const ledgerEntries = useMemo(() => mine(rawLedgerEntries).sort(byDate("date")), [rawLedgerEntries, shopId]);
+  const ledgerEntries = useMemo(() => mine(rawLedgerEntries).sort(byLedger), [rawLedgerEntries, shopId]);
   /* eslint-enable react-hooks/exhaustive-deps */
 
   useEffect(() => {
     const handleSnapshotError = (err) => {
       console.error("Firestore error:", err);
       setError("Unable to sync with Firebase. Check your config and Firestore rules.");
-      setLoading(false);
+      setReady({ shops: true, ledger: true });
     };
 
     const unsubShops = onSnapshot(
       query(collection(db, "shops"), where("ownerId", "==", uid)),
-      (snap) => setShops(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byCreated)),
+      (snap) => {
+        setShops(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byCreated));
+        setReady((r) => ({ ...r, shops: true }));
+      },
       handleSnapshotError
     );
 
@@ -77,7 +87,7 @@ export function useShopStore(shopId, uid) {
       query(collection(db, "supplier_ledger"), where("ownerId", "==", uid)),
       (snap) => {
         setLedgerEntries(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        setLoading(false);
+        setReady((r) => ({ ...r, ledger: true }));
       },
       handleSnapshotError
     );
@@ -117,9 +127,15 @@ export function useShopStore(shopId, uid) {
     });
   }, [shopId, uid]);
 
-  const updateStockCount = useCallback(async (countId, quantity, countDate) => {
-    if (!countId || !countDate || quantity === "" || Number.isNaN(Number(quantity))) return;
-    await updateDoc(doc(db, "stock_counts", countId), { quantity: Number(quantity), countDate });
+  // Physical counts only; counts made by a purchase are edited through the purchase (Supplier Ledger).
+  const updateStockCount = useCallback(async (countId, { itemId, quantity, countDate, note }) => {
+    if (!countId || !itemId || !countDate || quantity === "" || Number.isNaN(Number(quantity))) return;
+    await updateDoc(doc(db, "stock_counts", countId), {
+      itemId,
+      quantity: Math.max(0, Number(quantity)),
+      countDate,
+      note: (note || "").trim(),
+    });
   }, []);
 
   const addSupplier = useCallback(async ({ name, phone, openingBalance }) => {
@@ -140,7 +156,7 @@ export function useShopStore(shopId, uid) {
         shopId,
         ownerId: uid,
         supplierId: docRef.id,
-        date: new Date().toISOString().slice(0, 10),
+        date: today(),
         type: "opening",
         description: "Opening balance",
         credit: opening,
@@ -150,73 +166,145 @@ export function useShopStore(shopId, uid) {
     }
   }, [shopId, uid]);
 
-  const addLedgerEntry = useCallback(
-    async ({ supplierId, date, entryKind, description, billAmount, paidAmount, itemId, quantity }) => {
-      if (!supplierId || !date) return;
-      const bill = Math.max(0, Number(billAmount) || 0);
-      const paid = Math.max(0, Number(paidAmount) || 0);
-      const qty = Math.max(0, Number(quantity) || 0);
-      const batch = writeBatch(db); // ledger rows + stock count succeed or fail together
-      const ledger = collection(db, "supplier_ledger");
+  const renameItem = useCallback((id, name) => updateDoc(doc(db, "stock_items", id), { name: name.trim() }), []);
+  const deleteItem = useCallback(
+    async (id) => {
+      // An item with counts or purchases is history; deleting it would orphan those rows.
+      if (counts.some((c) => c.itemId === id) || ledgerEntries.some((e) => e.itemId === id)) throw new Error("in-use");
+      await deleteDoc(doc(db, "stock_items", id));
+    },
+    [counts, ledgerEntries]
+  );
+  const deleteCount = useCallback((id) => deleteDoc(doc(db, "stock_counts", id)), []);
+  const updateSupplier = useCallback(
+    (id, { name, phone }) => updateDoc(doc(db, "suppliers", id), { name: name.trim(), phone: (phone || "").trim() }),
+    []
+  );
+  const renameShop = useCallback((name) => updateDoc(doc(db, "shops", shopId), { name: name.trim() }), [shopId]);
 
-      if (entryKind === "purchase" && bill > 0 && itemId && qty > 0) {
-        const item = items.find((i) => i.id === itemId);
-        batch.set(doc(ledger), {
-          shopId,
-          ownerId: uid,
-          supplierId,
-          date,
-          type: "purchase",
-          itemId,
-          quantity: qty,
-          description: description.trim() || `${qty} ${item?.unit || "pcs"} ${item?.name || ""}`.trim(),
-          credit: bill,
-          debit: 0,
-          createdAt: serverTimestamp(),
-        });
-        if (paid > 0) {
-          batch.set(doc(ledger), {
-            shopId,
-            ownerId: uid,
-            supplierId,
-            date,
-            type: "payment",
-            description: "Paid against purchase",
-            credit: 0,
-            debit: paid,
-            createdAt: serverTimestamp(),
-          });
-        }
-        // Stock sync: new count = latest count + purchased qty.
-        // shortcut: counts are absolute snapshots, so a purchase made after the last count but before a later physical count is not reconciled; revisit if you want a movements-based stock.
-        const latest = counts
-          .filter((c) => c.itemId === itemId)
-          .reduce((best, c) => (!best || c.countDate >= best.countDate ? c : best), null);
-        batch.set(doc(collection(db, "stock_counts")), {
-          shopId,
-          ownerId: uid,
-          itemId,
-          countDate: latest && latest.countDate > date ? latest.countDate : date,
-          quantity: (latest?.quantity || 0) + qty,
-          note: `Purchase +${qty} from ${suppliers.find((x) => x.id === supplierId)?.name || "supplier"}`,
-          createdAt: serverTimestamp(),
-        });
-      } else if (entryKind === "payment" && paid > 0) {
-        batch.set(doc(ledger), {
-          shopId,
-          ownerId: uid,
-          supplierId,
-          date,
-          type: "payment",
-          description: description.trim() || "Payment to supplier",
-          credit: 0,
-          debit: paid,
-          createdAt: serverTimestamp(),
-        });
+  // ---- Purchase <-> stock linkage -------------------------------------------------------------
+  // A purchase writes: 1 purchase ledger row (countId -> the stock count it created),
+  // an optional "paid now" payment row (purchaseId -> the purchase) and 1 stock count (purchaseId).
+  // Edits/deletes reverse those, then (for edits) re-apply, all in ONE batch on a local copy of counts.
+  const ledgerCol = collection(db, "supplier_ledger");
+  const stamp = { shopId, ownerId: uid };
+  const supplierName = (id) => suppliers.find((x) => x.id === id)?.name || "supplier";
+
+  const linkedPayments = (row) => {
+    const linked = ledgerEntries.filter((e) => e.purchaseId === row.id);
+    if (linked.length) return linked;
+    const legacy = ledgerEntries.find(
+      (e) => !e.purchaseId && e.type === "payment" && e.supplierId === row.supplierId &&
+        e.date === row.date && e.description === "Paid against purchase"
+    );
+    return legacy ? [legacy] : [];
+  };
+
+  const planReverse = (work, batch, row) =>
+    reversePurchase(work, row).forEach((op) =>
+      op.type === "delete"
+        ? batch.delete(doc(db, "stock_counts", op.id))
+        : batch.update(doc(db, "stock_counts", op.id), { quantity: op.quantity })
+    );
+
+  const planPurchase = (work, batch, { supplierId, date, description, bill, paid, itemId, qty }) => {
+    const item = items.find((i) => i.id === itemId);
+    const purchaseRef = doc(ledgerCol);
+    const countRef = doc(collection(db, "stock_counts"));
+    batch.set(purchaseRef, {
+      ...stamp, supplierId, date, type: "purchase", itemId, quantity: qty, countId: countRef.id,
+      description: description.trim() || `${qty} ${item?.unit || "pcs"} ${item?.name || ""}`.trim(),
+      credit: bill, debit: 0, createdAt: serverTimestamp(),
+    });
+    if (paid > 0) {
+      batch.set(doc(ledgerCol), {
+        ...stamp, supplierId, date, type: "payment", purchaseId: purchaseRef.id,
+        description: "Paid against purchase", credit: 0, debit: paid, createdAt: serverTimestamp(),
+      });
+    }
+    // Stock sync: new count = latest count + purchased qty.
+    // shortcut: counts are absolute snapshots; a physical count taken after a purchase overrides it. Move to a movements-based stock if that matters.
+    const latest = work
+      .filter((c) => !c._del && c.itemId === itemId)
+      .reduce((best, c) => (!best || c.countDate >= best.countDate ? c : best), null);
+    batch.set(countRef, {
+      ...stamp, itemId, purchaseId: purchaseRef.id,
+      countDate: latest && latest.countDate > date ? latest.countDate : date,
+      quantity: (latest?.quantity || 0) + qty,
+      note: `Purchase +${qty} from ${supplierName(supplierId)}`,
+      createdAt: serverTimestamp(),
+    });
+  };
+
+  const parseEntry = (a) => ({
+    supplierId: a.supplierId,
+    date: a.date,
+    description: a.description || "",
+    bill: Math.max(0, Number(a.billAmount) || 0),
+    paid: Math.max(0, Number(a.paidAmount) || 0),
+    itemId: a.itemId,
+    qty: Math.max(0, Number(a.quantity) || 0),
+    kind: a.entryKind,
+  });
+  const paymentDoc = (e) => ({
+    ...stamp, supplierId: e.supplierId, date: e.date, type: "payment",
+    description: e.description.trim() || "Payment to supplier", credit: 0, debit: e.paid,
+  });
+
+  const addLedgerEntry = useCallback(
+    async (args) => {
+      const e = parseEntry(args);
+      if (!e.supplierId || !e.date) return;
+      const batch = writeBatch(db); // ledger rows + stock count succeed or fail together
+      if (e.kind === "purchase" && e.bill > 0 && e.itemId && e.qty > 0) {
+        planPurchase(counts.map((c) => ({ ...c })), batch, e);
+      } else if (e.kind === "payment" && e.paid > 0) {
+        batch.set(doc(ledgerCol), { ...paymentDoc(e), createdAt: serverTimestamp() });
       } else return;
       await batch.commit();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [shopId, uid, items, counts, suppliers]
+  );
+
+  const updateLedgerEntry = useCallback(
+    async (entryId, args) => {
+      const row = ledgerEntries.find((x) => x.id === entryId);
+      const e = parseEntry(args);
+      if (!row || !e.supplierId || !e.date) return;
+      const batch = writeBatch(db);
+      if (row.type === "purchase") {
+        if (!(e.bill > 0 && e.itemId && e.qty > 0)) return;
+        const work = counts.map((c) => ({ ...c }));
+        planReverse(work, batch, row);
+        linkedPayments(row).forEach((p) => batch.delete(doc(db, "supplier_ledger", p.id)));
+        batch.delete(doc(db, "supplier_ledger", row.id));
+        planPurchase(work, batch, e);
+      } else if (row.type === "payment" && e.paid > 0) {
+        const { createdAt, ...fields } = paymentDoc(e); // keep the original createdAt
+        void createdAt;
+        batch.update(doc(db, "supplier_ledger", row.id), fields);
+      } else return;
+      await batch.commit();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shopId, uid, items, counts, suppliers, ledgerEntries]
+  );
+
+  const deleteLedgerEntry = useCallback(
+    async (entryId) => {
+      const row = ledgerEntries.find((x) => x.id === entryId);
+      if (!row || row.type === "opening") return;
+      const batch = writeBatch(db);
+      if (row.type === "purchase") {
+        planReverse(counts.map((c) => ({ ...c })), batch, row);
+        linkedPayments(row).forEach((p) => batch.delete(doc(db, "supplier_ledger", p.id)));
+      }
+      batch.delete(doc(db, "supplier_ledger", row.id));
+      await batch.commit();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [counts, ledgerEntries]
   );
 
   // One document per shop+day (deterministic id), so re-saving a day never creates duplicates.
@@ -276,5 +364,12 @@ export function useShopStore(shopId, uid) {
     updateStockCount,
     addSupplier,
     addLedgerEntry,
+    updateLedgerEntry,
+    deleteLedgerEntry,
+    renameItem,
+    deleteItem,
+    deleteCount,
+    updateSupplier,
+    renameShop,
   };
 }

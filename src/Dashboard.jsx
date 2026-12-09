@@ -8,8 +8,8 @@ import SupplierLedgerModule from "./components/SupplierLedgerModule";
 
 // Route lives in the URL hash (#/<shopId>/<tab>) so the browser Back button steps through screens.
 const readRoute = () => {
-  const [, id, tab] = window.location.hash.slice(1).split("/");
-  return { shopId: id || null, activeTab: ["stock", "suppliers"].includes(tab) ? tab : "sales" };
+  const [, id, tab, editId] = window.location.hash.slice(1).split("/");
+  return { shopId: id || null, activeTab: ["stock", "suppliers"].includes(tab) ? tab : "sales", editId: editId || null };
 };
 
 export default function Dashboard({ user, onSignOut }) {
@@ -19,7 +19,7 @@ export default function Dashboard({ user, onSignOut }) {
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
-  const { shopId, activeTab } = route;
+  const { shopId, activeTab, editId } = route;
   const setShopId = (id) => (window.location.hash = id ? `/${id}/sales` : "/");
   const setActiveTab = (tab) => (window.location.hash = `/${shopId}/${tab}`);
   const {
@@ -39,8 +39,23 @@ export default function Dashboard({ user, onSignOut }) {
     updateStockCount,
     addSupplier,
     addLedgerEntry,
+    updateLedgerEntry,
+    deleteLedgerEntry,
+    renameItem,
+    deleteItem,
+    deleteCount,
+    updateSupplier,
+    renameShop,
   } = useShopStore(shopId, user.uid);
   const shop = shops.find((s) => s.id === shopId);
+  // The purchase that created a stock count (new rows are linked; older ones are matched by item, date and note).
+  const purchaseFor = (c) =>
+    ledgerEntries.find((e) => e.type === "purchase" && (e.id === c.purchaseId || e.countId === c.id)) ||
+    ledgerEntries.find(
+      (e) => e.type === "purchase" && !e.countId && e.itemId === c.itemId && e.date <= c.countDate &&
+        new RegExp(`^Purchased? \\+${e.quantity}\\b`).test(c.note || "")
+    );
+  const editPurchase = (purchase) => (window.location.hash = `/${shopId}/suppliers/${purchase.id}`);
 
   return (
     <div className="min-h-screen bg-[#f4faf5] text-emerald-950">
@@ -54,6 +69,7 @@ export default function Dashboard({ user, onSignOut }) {
         <HeaderNav
           shopName={shop.name}
           onBack={() => setShopId(null)}
+          onRename={renameShop}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
         />
@@ -74,14 +90,21 @@ export default function Dashboard({ user, onSignOut }) {
           <ShopPicker shops={shops} onAddShop={addShop} onOpen={setShopId} />
         ) : activeTab === "stock" ? (
           <StockModule
+            key={shopId}
             items={items}
             counts={counts}
             onAddItem={addStockItem}
             onRecordCount={recordStockCount}
             onUpdateCount={updateStockCount}
+            onRenameItem={renameItem}
+            onDeleteItem={deleteItem}
+            onDeleteCount={deleteCount}
+            purchaseFor={purchaseFor}
+            onEditPurchase={editPurchase}
           />
         ) : activeTab === "sales" ? (
           <SalesExpenseModule
+            key={shopId}
             shop={shop}
             daily={daily}
             ledgerEntries={ledgerEntries}
@@ -91,11 +114,17 @@ export default function Dashboard({ user, onSignOut }) {
           />
         ) : (
           <SupplierLedgerModule
+            key={shopId}
+            shopName={shop.name}
+            editId={editId}
             items={items}
             suppliers={suppliers}
             ledgerEntries={ledgerEntries}
             onAddSupplier={addSupplier}
             onAddLedgerEntry={addLedgerEntry}
+            onUpdateLedgerEntry={updateLedgerEntry}
+            onDeleteLedgerEntry={deleteLedgerEntry}
+            onUpdateSupplier={updateSupplier}
           />
         )}
       </main>

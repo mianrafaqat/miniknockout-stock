@@ -1,13 +1,26 @@
 import React, { useState } from "react";
 import EmptyState from "./EmptyState";
+import { useBusy } from "../hooks/useBusy";
 
 export default function ShopPicker({ shops, onAddShop, onOpen }) {
   const [name, setName] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, run] = useBusy();
 
-  const submit = async (e) => {
+  const submit = (e) => {
     e.preventDefault();
-    await onAddShop(name);
-    setName("");
+    if (!name.trim()) return setErr("Enter a shop name.");
+    if (shops.some((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase()))
+      return setErr(`"${name.trim()}" already exists.`);
+    return run(async () => {
+      try {
+        await onAddShop(name);
+        setName("");
+        setErr("");
+      } catch {
+        setErr("Could not save. Check your internet connection and try again.");
+      }
+    });
   };
 
   return (
@@ -56,11 +69,13 @@ export default function ShopPicker({ shops, onAddShop, onOpen }) {
           />
           <button
             type="submit"
-            className="shrink-0 whitespace-nowrap rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-800 cursor-pointer"
+            disabled={busy}
+            className="shrink-0 whitespace-nowrap rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
           >
-            Add Shop
+            {busy ? "Saving..." : "Add Shop"}
           </button>
         </form>
+        {err && <p role="alert" className="mt-3 text-sm text-red-700">{err}</p>}
       </section>
     </div>
   );
