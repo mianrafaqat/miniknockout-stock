@@ -1,27 +1,13 @@
-import React, { useEffect, useState } from "react";
-import { useShopStore } from "./hooks/useShopStore";
+import React from "react";
+import Skeleton from "./components/Skeleton";
 import ShopPicker from "./components/ShopPicker";
 import HeaderNav from "./components/HeaderNav";
 import StockModule from "./components/StockModule";
 import SalesExpenseModule from "./components/SalesExpenseModule";
 import SupplierLedgerModule from "./components/SupplierLedgerModule";
 
-// Route lives in the URL hash (#/<shopId>/<tab>) so the browser Back button steps through screens.
-const readRoute = () => {
-  const [, id, tab, editId] = window.location.hash.slice(1).split("/");
-  return { shopId: id || null, activeTab: ["stock", "suppliers"].includes(tab) ? tab : "sales", editId: editId || null };
-};
-
-export default function Dashboard({ user, onSignOut }) {
-  const [route, setRoute] = useState(readRoute);
-  useEffect(() => {
-    const onChange = () => setRoute(readRoute());
-    window.addEventListener("hashchange", onChange);
-    return () => window.removeEventListener("hashchange", onChange);
-  }, []);
-  const { shopId, activeTab, editId } = route;
-  const setShopId = (id) => (window.location.hash = id ? `/${id}/sales` : "/");
-  const setActiveTab = (tab) => (window.location.hash = `/${shopId}/${tab}`);
+export default function Dashboard({ user, onSignOut, nav, store }) {
+  const { shopId, activeTab, editId, setShopId, setActiveTab } = nav;
   const {
     shops,
     addShop,
@@ -32,8 +18,9 @@ export default function Dashboard({ user, onSignOut }) {
     counts,
     suppliers,
     ledgerEntries,
-    loading,
     error,
+    shopsReady,
+    shopReady,
     addStockItem,
     recordStockCount,
     updateStockCount,
@@ -46,7 +33,7 @@ export default function Dashboard({ user, onSignOut }) {
     deleteCount,
     updateSupplier,
     renameShop,
-  } = useShopStore(shopId, user.uid);
+  } = store;
   const shop = shops.find((s) => s.id === shopId);
   // The purchase that created a stock count (new rows are linked; older ones are matched by item, date and note).
   const purchaseFor = (c) =>
@@ -82,10 +69,8 @@ export default function Dashboard({ user, onSignOut }) {
           </div>
         )}
 
-        {loading ? (
-          <div className="rounded-2xl border border-emerald-200/85 bg-white p-8 text-center text-sm text-emerald-800/75">
-            Loading shop records...
-          </div>
+        {!shopsReady || (shopId && shop && !shopReady) ? (
+          <Skeleton />
         ) : !shop ? (
           <ShopPicker shops={shops} onAddShop={addShop} onOpen={setShopId} />
         ) : activeTab === "stock" ? (

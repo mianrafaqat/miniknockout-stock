@@ -7,7 +7,13 @@
     <title>Kids Garments Ledger — Sales, Stock &amp; Suppliers</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown instantly, before any JavaScript loads; React replaces it. Same look as components/Spinner. -->
+      <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4faf5">
+        <div style="width:40px;height:40px;border:4px solid #a7f3d0;border-top-color:#047857;border-radius:50%;animation:spin 1s linear infinite"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

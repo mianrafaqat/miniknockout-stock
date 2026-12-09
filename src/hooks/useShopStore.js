@@ -30,8 +30,8 @@ export function useShopStore(shopId, uid) {
   const [rawLedgerEntries, setLedgerEntries] = useState([]);
   const [rawDaily, setDaily] = useState([]);
   const [shops, setShops] = useState([]);
-  const [ready, setReady] = useState({ shops: false, ledger: false });
-  const loading = !(ready.shops && ready.ledger);
+  const [shopsReady, setShopsReady] = useState(false);
+  const [loaded, setLoaded] = useState({}); // `${shopId}:${collection}` -> true once its first snapshot arrived
   const [error, setError] = useState("");
 
   const mine = (rows) => rows.filter((r) => r.shopId === shopId);
@@ -43,64 +43,70 @@ export function useShopStore(shopId, uid) {
   const ledgerEntries = useMemo(() => mine(rawLedgerEntries).sort(byLedger), [rawLedgerEntries, shopId]);
   /* eslint-enable react-hooks/exhaustive-deps */
 
-  useEffect(() => {
-    const handleSnapshotError = (err) => {
-      console.error("Firestore error:", err);
-      setError("Unable to sync with Firebase. Check your config and Firestore rules.");
-      setReady({ shops: true, ledger: true });
-    };
+  const COLLECTIONS = ["stock_items", "stock_counts", "suppliers", "supplier_ledger", "daily_sales"];
+  // The shop screen is ready once every one of its collections has delivered its first (cached or live) snapshot.
+  const shopReady = !shopId || COLLECTIONS.every((c) => loaded[`${shopId}:${c}`]);
 
-    const unsubShops = onSnapshot(
+  const handleSnapshotError = (err) => {
+    console.error("Firestore error:", err);
+    setError("Unable to sync with Firebase. Check your config and Firestore rules.");
+    setShopsReady(true);
+    setLoaded((l) => ({ ...l, ...Object.fromEntries(COLLECTIONS.map((c) => [`${shopId}:${c}`, true])) }));
+  };
+
+  // Signed out / different user: forget everything loaded for the previous one.
+  useEffect(() => {
+    setLoaded({});
+    [setItems, setCounts, setSuppliers, setLedgerEntries, setDaily].forEach((f) => f([]));
+  }, [uid]);
+
+  // Your shops: always on (small, and it is what the home screen shows).
+  useEffect(() => {
+    setShopsReady(false);
+    setShops([]);
+    if (!uid) return;
+    return onSnapshot(
       query(collection(db, "shops"), where("ownerId", "==", uid)),
       (snap) => {
         setShops(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byCreated));
-        setReady((r) => ({ ...r, shops: true }));
+        setShopsReady(true);
       },
       handleSnapshotError
     );
-
-    const unsubItems = onSnapshot(
-      query(collection(db, "stock_items"), where("ownerId", "==", uid)),
-      (snap) => setItems(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      handleSnapshotError
-    );
-
-    const unsubCounts = onSnapshot(
-      query(collection(db, "stock_counts"), where("ownerId", "==", uid)),
-      (snap) => setCounts(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      handleSnapshotError
-    );
-
-    const unsubSuppliers = onSnapshot(
-      query(collection(db, "suppliers"), where("ownerId", "==", uid)),
-      (snap) => setSuppliers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      handleSnapshotError
-    );
-
-    const unsubDaily = onSnapshot(
-      query(collection(db, "daily_sales"), where("ownerId", "==", uid)),
-      (snap) => setDaily(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      handleSnapshotError
-    );
-
-    const unsubLedger = onSnapshot(
-      query(collection(db, "supplier_ledger"), where("ownerId", "==", uid)),
-      (snap) => {
-        setLedgerEntries(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        setReady((r) => ({ ...r, ledger: true }));
-      },
-      handleSnapshotError
-    );
-
-    return () => {
-      unsubShops();
-      unsubItems();
-      unsubCounts();
-      unsubSuppliers();
-      unsubDaily();
-      unsubLedger();
-    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
+
+  // Everything inside a shop: only the open shop's rows are fetched, so each screen loads less data.
+  useEffect(() => {
+    if (!uid || !shopId) return;
+    const setters = {
+      stock_items: setItems,
+      stock_counts: setCounts,
+      suppliers: setSuppliers,
+      supplier_ledger: setLedgerEntries,
+      daily_sales: setDaily,
+    };
+    const unsubs = COLLECTIONS.map((c) =>
+      onSnapshot(
+        query(collection(db, c), where("ownerId", "==", uid), where("shopId", "==", shopId)),
+        (snap) => {
+          setters[c](snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+          setLoaded((l) => (l[`${shopId}:${c}`] ? l : { ...l, [`${shopId}:${c}`]: true }));
+        },
+        handleSnapshotError
+      )
+    );
+    return () => {
+      unsubs.forEach((u) => u());
+      // Leaving a shop: its rows get replaced by the next shop's, so it must load again when reopened.
+      setLoaded((l) => {
+        const n = { ...l };
+        COLLECTIONS.forEach((c) => delete n[`${shopId}:${c}`]);
+        return n;
+      });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid, shopId]);
 
   const addStockItem = useCallback(async ({ name, unit }) => {
     const trimmed = name.trim();
@@ -357,7 +363,8 @@ export function useShopStore(shopId, uid) {
     counts,
     suppliers,
     ledgerEntries,
-    loading,
+    shopsReady,
+    shopReady,
     error,
     addStockItem,
     recordStockCount,
