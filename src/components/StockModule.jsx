@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import EmptyState from "./EmptyState";
+import AmountInput from "./AmountInput";
 
 const inputClass =
   "w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-sm text-emerald-950 placeholder:text-emerald-900/40 focus:border-emerald-600 focus:outline-none";
@@ -15,6 +16,8 @@ export default function StockModule({ items, counts, onAddItem, onRecordCount, o
   const [countDate, setCountDate] = useState("2026-12-01");
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
+  const [itemErr, setItemErr] = useState("");
+  const [countErr, setCountErr] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [editQty, setEditQty] = useState("");
   const [editDate, setEditDate] = useState("");
@@ -53,24 +56,35 @@ export default function StockModule({ items, counts, onAddItem, onRecordCount, o
     setEditingId(null);
   };
 
+  const SAVE_FAIL = "Could not save. Check your internet connection and try again.";
+
   const handleCreateItem = async (e) => {
     e.preventDefault();
-    if (!itemName.trim()) return;
-    await onAddItem({ name: itemName, unit: "pcs" });
-    setItemName("");
+    if (!itemName.trim()) return setItemErr("Enter an item name before adding.");
+    try {
+      await onAddItem({ name: itemName, unit: "pcs" });
+      setItemName("");
+      setItemErr("");
+    } catch {
+      setItemErr(SAVE_FAIL);
+    }
   };
 
   const handleSaveCount = async (e) => {
     e.preventDefault();
-    if (!activeItemId || quantity === "") return;
-    await onRecordCount({
-      itemId: activeItemId,
-      countDate,
-      quantity,
-      note,
-    });
-    setQuantity("");
-    setNote("");
+    if (items.length === 0)
+      return setCountErr("You have no stock items yet. Add an item in \"Add Stock Item\" first, then record its count.");
+    if (!countDate) return setCountErr("Choose the count date.");
+    if (quantity === "" || Number.isNaN(Number(quantity)) || Number(quantity) < 0)
+      return setCountErr("Enter the counted quantity (0 or more).");
+    try {
+      await onRecordCount({ itemId: activeItemId, countDate, quantity, note });
+      setQuantity("");
+      setNote("");
+      setCountErr("");
+    } catch {
+      setCountErr(SAVE_FAIL);
+    }
   };
 
   return (
@@ -97,6 +111,11 @@ export default function StockModule({ items, counts, onAddItem, onRecordCount, o
               />
             </div>
 
+            {itemErr && (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {itemErr}
+              </p>
+            )}
             <button type="submit" className={primaryBtn}>
               Add Item
             </button>
@@ -108,6 +127,12 @@ export default function StockModule({ items, counts, onAddItem, onRecordCount, o
           <p className="mt-0.5 text-xs text-emerald-800/75">
             Enter physical piece count on any count date (e.g. 2026-12-01 or 2026-12-15).
           </p>
+
+          {items.length === 0 && (
+            <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              No stock items yet. Add an item in "Add Stock Item" first, then you can record counts.
+            </p>
+          )}
 
           <div className="mt-4 space-y-3.5">
             <div>
@@ -151,12 +176,10 @@ export default function StockModule({ items, counts, onAddItem, onRecordCount, o
                 <label className={labelClass} htmlFor="count-qty">
                   Quantity (pcs)
                 </label>
-                <input
+                <AmountInput integer
                   id="count-qty"
-                  type="number"
-                  min="0"
                   value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
+                  onChange={setQuantity}
                   placeholder="e.g. 60"
                   className={inputClass}
                 />
@@ -177,11 +200,12 @@ export default function StockModule({ items, counts, onAddItem, onRecordCount, o
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={items.length === 0}
-              className={`${primaryBtn} disabled:opacity-50`}
-            >
+            {countErr && (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {countErr}
+              </p>
+            )}
+            <button type="submit" className={primaryBtn}>
               Save Count
             </button>
           </div>
@@ -221,12 +245,10 @@ export default function StockModule({ items, counts, onAddItem, onRecordCount, o
                           }}
                           className="flex flex-wrap items-center justify-end gap-1.5"
                         >
-                          <input
-                            type="number"
-                            min="0"
+                          <AmountInput integer
                             autoFocus
                             value={editQty}
-                            onChange={(e) => setEditQty(e.target.value)}
+                            onChange={setEditQty}
                             aria-label={`New count for ${item.name}`}
                             className="w-20 rounded-lg border border-emerald-300 px-2 py-1 text-sm"
                           />

@@ -3,12 +3,13 @@ import { useShopStore } from "./hooks/useShopStore";
 import ShopPicker from "./components/ShopPicker";
 import HeaderNav from "./components/HeaderNav";
 import StockModule from "./components/StockModule";
+import SalesExpenseModule from "./components/SalesExpenseModule";
 import SupplierLedgerModule from "./components/SupplierLedgerModule";
 
 // Route lives in the URL hash (#/<shopId>/<tab>) so the browser Back button steps through screens.
 const readRoute = () => {
   const [, id, tab] = window.location.hash.slice(1).split("/");
-  return { shopId: id || null, activeTab: tab === "suppliers" ? "suppliers" : "stock" };
+  return { shopId: id || null, activeTab: ["suppliers", "sales"].includes(tab) ? tab : "stock" };
 };
 
 export default function Dashboard({ user, onSignOut }) {
@@ -24,6 +25,9 @@ export default function Dashboard({ user, onSignOut }) {
   const {
     shops,
     addShop,
+    daily,
+    saveDay,
+    saveShopSettings,
     items,
     counts,
     suppliers,
@@ -75,6 +79,15 @@ export default function Dashboard({ user, onSignOut }) {
             onAddItem={addStockItem}
             onRecordCount={recordStockCount}
             onUpdateCount={updateStockCount}
+          />
+        ) : activeTab === "sales" ? (
+          <SalesExpenseModule
+            shop={shop}
+            daily={daily}
+            ledgerEntries={ledgerEntries}
+            suppliers={suppliers}
+            onSaveDay={saveDay}
+            onSaveSettings={saveShopSettings}
           />
         ) : (
           <SupplierLedgerModule

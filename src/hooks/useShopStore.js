@@ -3,6 +3,7 @@ import {
   collection,
   addDoc,
   updateDoc,
+  setDoc,
   doc,
   writeBatch,
   onSnapshot,
@@ -21,6 +22,7 @@ export function useShopStore(shopId, uid) {
   const [rawCounts, setCounts] = useState([]);
   const [rawSuppliers, setSuppliers] = useState([]);
   const [rawLedgerEntries, setLedgerEntries] = useState([]);
+  const [rawDaily, setDaily] = useState([]);
   const [shops, setShops] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -30,6 +32,7 @@ export function useShopStore(shopId, uid) {
   const items = useMemo(() => mine(rawItems).sort(byCreated), [rawItems, shopId]);
   const counts = useMemo(() => mine(rawCounts).sort(byDate("countDate")), [rawCounts, shopId]);
   const suppliers = useMemo(() => mine(rawSuppliers).sort(byCreated), [rawSuppliers, shopId]);
+  const daily = useMemo(() => mine(rawDaily), [rawDaily, shopId]);
   const ledgerEntries = useMemo(() => mine(rawLedgerEntries).sort(byDate("date")), [rawLedgerEntries, shopId]);
   /* eslint-enable react-hooks/exhaustive-deps */
 
@@ -64,6 +67,12 @@ export function useShopStore(shopId, uid) {
       handleSnapshotError
     );
 
+    const unsubDaily = onSnapshot(
+      query(collection(db, "daily_sales"), where("ownerId", "==", uid)),
+      (snap) => setDaily(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      handleSnapshotError
+    );
+
     const unsubLedger = onSnapshot(
       query(collection(db, "supplier_ledger"), where("ownerId", "==", uid)),
       (snap) => {
@@ -78,6 +87,7 @@ export function useShopStore(shopId, uid) {
       unsubItems();
       unsubCounts();
       unsubSuppliers();
+      unsubDaily();
       unsubLedger();
     };
   }, [uid]);
@@ -209,6 +219,37 @@ export function useShopStore(shopId, uid) {
     [shopId, uid, items, counts, suppliers]
   );
 
+  // One document per shop+day (deterministic id), so re-saving a day never creates duplicates.
+  const saveDay = useCallback(
+    async ({ date, sales, otherExpense, notes }) => {
+      if (!shopId || !date) return;
+      await setDoc(
+        doc(db, "daily_sales", `${shopId}_${date}`),
+        {
+          shopId,
+          ownerId: uid,
+          date,
+          sales: Math.max(0, Number(sales) || 0),
+          otherExpense: Math.max(0, Number(otherExpense) || 0),
+          notes: (notes || "").trim(),
+        },
+        { merge: true }
+      );
+    },
+    [shopId, uid]
+  );
+
+  const saveShopSettings = useCallback(
+    async ({ dailyRent, monthlySalary }) => {
+      if (!shopId) return;
+      await updateDoc(doc(db, "shops", shopId), {
+        dailyRent: Math.max(0, Number(dailyRent) || 0),
+        monthlySalary: Math.max(0, Number(monthlySalary) || 0),
+      });
+    },
+    [shopId]
+  );
+
   const addShop = useCallback(
     async (name) => {
       const trimmed = name.trim();
@@ -221,6 +262,9 @@ export function useShopStore(shopId, uid) {
   return {
     shops,
     addShop,
+    daily,
+    saveDay,
+    saveShopSettings,
     items,
     counts,
     suppliers,

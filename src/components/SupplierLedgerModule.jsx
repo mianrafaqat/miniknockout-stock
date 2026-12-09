@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import EmptyState from "./EmptyState";
+import AmountInput from "./AmountInput";
 
 const inputClass =
   "w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-sm text-emerald-950 placeholder:text-emerald-900/40 focus:border-emerald-600 focus:outline-none";
@@ -25,6 +26,8 @@ export default function SupplierLedgerModule({
   const [phone, setPhone] = useState("");
   const [openingBalance, setOpeningBalance] = useState("");
 
+  const [supErr, setSupErr] = useState("");
+  const [entryErr, setEntryErr] = useState("");
   const [selectedSupplierId, setSelectedSupplierId] = useState("");
   const [entryKind, setEntryKind] = useState("purchase");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -37,37 +40,54 @@ export default function SupplierLedgerModule({
   const activeItemId = itemId || items[0]?.id || "";
   const activeSupplierId = selectedSupplierId || suppliers[0]?.id || "";
 
+  const SAVE_FAIL = "Could not save. Check your internet connection and try again.";
+
   const handleCreateSupplier = async (e) => {
     e.preventDefault();
-    if (!supplierName.trim()) return;
-    await onAddSupplier({
-      name: supplierName,
-      phone,
-      openingBalance,
-    });
-    setSupplierName("");
-    setPhone("");
-    setOpeningBalance("");
+    if (!supplierName.trim()) return setSupErr("Enter the supplier name before adding.");
+    try {
+      await onAddSupplier({ name: supplierName, phone, openingBalance });
+      setSupplierName("");
+      setPhone("");
+      setOpeningBalance("");
+      setSupErr("");
+    } catch {
+      setSupErr(SAVE_FAIL);
+    }
   };
 
   const handleCreateEntry = async (e) => {
     e.preventDefault();
-    if (!activeSupplierId) return;
-    if (entryKind === "purchase" && (!activeItemId || !(Number(quantity) > 0))) return;
-    await onAddLedgerEntry({
-      supplierId: activeSupplierId,
-      date,
-      entryKind,
-      description,
-      billAmount: entryKind === "purchase" ? billAmount : 0,
-      paidAmount,
-      itemId: activeItemId,
-      quantity,
-    });
-    setQuantity("");
-    setDescription("");
-    setBillAmount("");
-    setPaidAmount("");
+    if (suppliers.length === 0)
+      return setEntryErr("You have no suppliers yet. Add a supplier in \"Add Supplier\" first, then record entries.");
+    if (!date) return setEntryErr("Choose the entry date.");
+    if (entryKind === "purchase") {
+      if (items.length === 0)
+        return setEntryErr("You have no stock items yet. Add the item in the Stock tab first, then record the purchase.");
+      if (!(Number(quantity) > 0)) return setEntryErr("Enter the quantity purchased (at least 1).");
+      if (!(Number(billAmount) > 0)) return setEntryErr("Enter the purchase bill amount.");
+    } else if (!(Number(paidAmount) > 0)) {
+      return setEntryErr("Enter the amount paid to the supplier.");
+    }
+    try {
+      await onAddLedgerEntry({
+        supplierId: activeSupplierId,
+        date,
+        entryKind,
+        description,
+        billAmount: entryKind === "purchase" ? billAmount : 0,
+        paidAmount,
+        itemId: activeItemId,
+        quantity,
+      });
+      setQuantity("");
+      setDescription("");
+      setBillAmount("");
+      setPaidAmount("");
+      setEntryErr("");
+    } catch {
+      setEntryErr(SAVE_FAIL);
+    }
   };
 
   const supplierRows = useMemo(() => {
@@ -133,18 +153,21 @@ export default function SupplierLedgerModule({
                 <label className={labelClass} htmlFor="sup-opening">
                   Opening Balance
                 </label>
-                <input
+                <AmountInput
                   id="sup-opening"
-                  type="number"
-                  min="0"
                   value={openingBalance}
-                  onChange={(e) => setOpeningBalance(e.target.value)}
+                  onChange={setOpeningBalance}
                   placeholder="0"
                   className={inputClass}
                 />
               </div>
             </div>
 
+            {supErr && (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {supErr}
+              </p>
+            )}
             <button type="submit" className={primaryBtn}>
               Add Supplier
             </button>
@@ -158,6 +181,17 @@ export default function SupplierLedgerModule({
           <p className="mt-0.5 text-xs text-emerald-800/75">
             Log stock purchase (Credit) or payment made (Debit).
           </p>
+
+          {suppliers.length === 0 && (
+            <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              No suppliers yet. Add a supplier in "Add Supplier" first, then you can record purchases and payments.
+            </p>
+          )}
+          {suppliers.length > 0 && entryKind === "purchase" && items.length === 0 && (
+            <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              No stock items yet. Add the item in the Stock tab first so a purchase can update your stock.
+            </p>
+          )}
 
           <div className="mt-4 space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
@@ -248,12 +282,10 @@ export default function SupplierLedgerModule({
                   <label className={labelClass} htmlFor="purchase-qty">
                     Quantity (pcs)
                   </label>
-                  <input
+                  <AmountInput integer
                     id="purchase-qty"
-                    type="number"
-                    min="1"
                     value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
+                    onChange={setQuantity}
                     placeholder="e.g. 60"
                     className={inputClass}
                   />
@@ -264,12 +296,10 @@ export default function SupplierLedgerModule({
                   <label className={labelClass} htmlFor="bill-amt">
                     Purchase Bill (Credit)
                   </label>
-                  <input
+                  <AmountInput
                     id="bill-amt"
-                    type="number"
-                    min="0"
                     value={billAmount}
-                    onChange={(e) => setBillAmount(e.target.value)}
+                    onChange={setBillAmount}
                     placeholder="Purchase amount"
                     className={inputClass}
                   />
@@ -278,12 +308,10 @@ export default function SupplierLedgerModule({
                   <label className={labelClass} htmlFor="paid-with-bill">
                     Paid Now (Debit, Optional)
                   </label>
-                  <input
+                  <AmountInput
                     id="paid-with-bill"
-                    type="number"
-                    min="0"
                     value={paidAmount}
-                    onChange={(e) => setPaidAmount(e.target.value)}
+                    onChange={setPaidAmount}
                     placeholder="0"
                     className={inputClass}
                   />
@@ -295,12 +323,10 @@ export default function SupplierLedgerModule({
                 <label className={labelClass} htmlFor="paid-only">
                   Amount Paid (Debit)
                 </label>
-                <input
+                <AmountInput
                   id="paid-only"
-                  type="number"
-                  min="0"
                   value={paidAmount}
-                  onChange={(e) => setPaidAmount(e.target.value)}
+                  onChange={setPaidAmount}
                   placeholder="Amount paid to supplier"
                   className={inputClass}
                 />
@@ -325,11 +351,12 @@ export default function SupplierLedgerModule({
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={suppliers.length === 0}
-              className={`${primaryBtn} disabled:opacity-50`}
-            >
+            {entryErr && (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {entryErr}
+              </p>
+            )}
+            <button type="submit" className={primaryBtn}>
               Save Ledger Entry
             </button>
           </div>

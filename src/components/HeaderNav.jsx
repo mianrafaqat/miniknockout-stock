@@ -2,7 +2,7 @@ import React from "react";
 
 export default function HeaderNav({ shopName, onBack, activeTab, setActiveTab }) {
   const tabClass = (tab) =>
-    `px-4 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+    `flex-1 sm:flex-none whitespace-nowrap px-2.5 sm:px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
       activeTab === tab
         ? "bg-emerald-700 text-white shadow-2xs"
         : "text-emerald-900 hover:bg-emerald-100/80"
@@ -24,7 +24,7 @@ export default function HeaderNav({ shopName, onBack, activeTab, setActiveTab })
           </button>
         </div>
 
-        <nav className="flex items-center gap-2 rounded-2xl bg-emerald-50/90 p-1.5 border border-emerald-200/80">
+        <nav className="flex w-full sm:w-auto items-center gap-1 sm:gap-2 rounded-2xl bg-emerald-50/90 p-1.5 border border-emerald-200/80">
           <button
             type="button"
             onClick={() => setActiveTab("stock")}
@@ -38,6 +38,14 @@ export default function HeaderNav({ shopName, onBack, activeTab, setActiveTab })
             className={tabClass("suppliers")}
           >
             Supplier Ledger
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("sales")}
+            className={tabClass("sales")}
+          >
+            <span className="sm:hidden">Sales</span>
+            <span className="hidden sm:inline">Sales &amp; Expenses</span>
           </button>
         </nav>
       </div>
