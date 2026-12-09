@@ -9,7 +9,7 @@ import SupplierLedgerModule from "./components/SupplierLedgerModule";
 // Route lives in the URL hash (#/<shopId>/<tab>) so the browser Back button steps through screens.
 const readRoute = () => {
   const [, id, tab] = window.location.hash.slice(1).split("/");
-  return { shopId: id || null, activeTab: ["suppliers", "sales"].includes(tab) ? tab : "stock" };
+  return { shopId: id || null, activeTab: ["stock", "suppliers"].includes(tab) ? tab : "sales" };
 };
 
 export default function Dashboard({ user, onSignOut }) {
@@ -20,7 +20,7 @@ export default function Dashboard({ user, onSignOut }) {
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
   const { shopId, activeTab } = route;
-  const setShopId = (id) => (window.location.hash = id ? `/${id}/stock` : "/");
+  const setShopId = (id) => (window.location.hash = id ? `/${id}/sales` : "/");
   const setActiveTab = (tab) => (window.location.hash = `/${shopId}/${tab}`);
   const {
     shops,

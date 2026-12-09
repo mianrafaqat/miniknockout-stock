@@ -27,6 +27,14 @@ export default function HeaderNav({ shopName, onBack, activeTab, setActiveTab })
         <nav className="flex w-full sm:w-auto items-center gap-1 sm:gap-2 rounded-2xl bg-emerald-50/90 p-1.5 border border-emerald-200/80">
           <button
             type="button"
+            onClick={() => setActiveTab("sales")}
+            className={tabClass("sales")}
+          >
+            <span className="sm:hidden">Sales</span>
+            <span className="hidden sm:inline">Sales &amp; Expenses</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("stock")}
             className={tabClass("stock")}
           >
@@ -38,14 +46,6 @@ export default function HeaderNav({ shopName, onBack, activeTab, setActiveTab })
             className={tabClass("suppliers")}
           >
             Supplier Ledger
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("sales")}
-            className={tabClass("sales")}
-          >
-            <span className="sm:hidden">Sales</span>
-            <span className="hidden sm:inline">Sales &amp; Expenses</span>
           </button>
         </nav>
       </div>
