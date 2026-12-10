@@ -334,11 +334,12 @@ export function useShopStore(shopId, uid) {
   );
 
   const saveShopSettings = useCallback(
-    async ({ dailyRent, monthlySalary }) => {
+    async ({ dailyRent, monthlySalary, otherMonthly }) => {
       if (!shopId) return;
       await updateDoc(doc(db, "shops", shopId), {
         dailyRent: Math.max(0, Number(dailyRent) || 0),
         monthlySalary: Math.max(0, Number(monthlySalary) || 0),
+        otherMonthly: Math.max(0, Number(otherMonthly) || 0),
       });
     },
     [shopId]

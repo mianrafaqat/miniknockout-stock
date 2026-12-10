@@ -119,6 +119,8 @@ export default function SalesExpenseModule({ shop, daily, ledgerEntries, supplie
   const [showAll, setShowAll] = useState(false); // phone only: the register shows the latest 7 days until expanded
   useEffect(() => setRent(String(shop.dailyRent ?? 0)), [shop.dailyRent]);
   useEffect(() => setSalary(String(shop.monthlySalary ?? 0)), [shop.monthlySalary]);
+  const [otherMonthly, setOtherMonthly] = useState(String(shop.otherMonthly ?? 0));
+  useEffect(() => setOtherMonthly(String(shop.otherMonthly ?? 0)), [shop.otherMonthly]);
 
   const m = useMemo(
     () =>
@@ -126,11 +128,12 @@ export default function SalesExpenseModule({ shop, daily, ledgerEntries, supplie
         month,
         dailyRent: Number(shop.dailyRent) || 0,
         monthlySalary: Number(shop.monthlySalary) || 0,
+        monthlyExpenses: [{ id: "other", name: "Other Monthly Expense", amount: shop.otherMonthly }],
         daily,
         ledgerEntries,
         suppliers,
       }),
-    [month, shop.dailyRent, shop.monthlySalary, daily, ledgerEntries, suppliers]
+    [month, shop.dailyRent, shop.monthlySalary, shop.otherMonthly, daily, ledgerEntries, suppliers]
   );
 
   const date = picked?.startsWith(month) ? picked : today().startsWith(month) ? today() : `${month}-01`;
@@ -145,7 +148,7 @@ export default function SalesExpenseModule({ shop, daily, ledgerEntries, supplie
     e.preventDefault();
     return runSettings(async () => {
       try {
-        await onSaveSettings({ dailyRent: rent, monthlySalary: salary });
+        await onSaveSettings({ dailyRent: rent, monthlySalary: salary, otherMonthly });
         setSetMsg("Saved ✓");
       } catch {
         setSetMsg("Could not save. Check your internet connection and try again.");
@@ -300,6 +303,14 @@ export default function SalesExpenseModule({ shop, daily, ledgerEntries, supplie
                 <td className="px-2 py-2.5 text-right">{formatMoney(m.salary)}</td>
                 <td className="px-2 py-2.5 text-right text-red-700">{m.salary > 0 ? `-${formatMoney(m.salary)}` : "0"}</td>
               </tr>
+              {m.extras.map((x) => (
+                <tr key={x.id} className="bg-emerald-50">
+                  <td className="px-2 py-2.5">{x.name}</td>
+                  <td />
+                  <td className="px-2 py-2.5 text-right">{formatMoney(x.amount)}</td>
+                  <td className="px-2 py-2.5 text-right text-red-700">-{formatMoney(x.amount)}</td>
+                </tr>
+              ))}
               <tr className={m.net < 0 ? "bg-red-100 text-red-800" : "bg-emerald-800 text-white"}>
                 <td className="px-2 py-3" colSpan={3}>Net Monthly Cash</td>
                 <td className="px-2 py-3 text-right text-sm font-bold">{formatMoney(m.net)}</td>
@@ -316,7 +327,7 @@ export default function SalesExpenseModule({ shop, daily, ledgerEntries, supplie
               <th className="px-3 py-2.5 text-right">Sales</th>
               <th className="px-3 py-2.5 text-right">Rent</th>
               <th className="px-3 py-2.5 text-right">Supplier Pay</th>
-              <th className="px-3 py-2.5 text-right">Other</th>
+              <th className="px-3 py-2.5 text-right">Other Expense</th>
               <th className="px-3 py-2.5 text-left">Notes</th>
               <th className="px-4 py-2.5 text-right">Net Cash</th>
             </tr>
@@ -337,6 +348,13 @@ export default function SalesExpenseModule({ shop, daily, ledgerEntries, supplie
               <td colSpan={5} />
               <td className="px-4 py-2.5 text-right text-red-700">{m.salary > 0 ? `-${formatMoney(m.salary)}` : "0"}</td>
             </tr>
+            {m.extras.map((x) => (
+              <tr key={x.id} className="bg-emerald-50">
+                <td className="px-4 py-2.5">{x.name}</td>
+                <td colSpan={5} />
+                <td className="px-4 py-2.5 text-right text-red-700">-{formatMoney(x.amount)}</td>
+              </tr>
+            ))}
             <tr className={m.net < 0 ? "bg-red-100 text-red-800" : "bg-emerald-800 text-white"}>
               <td className="px-4 py-3" colSpan={6}>Net Monthly Cash</td>
               <td className="px-4 py-3 text-right text-base font-bold">{formatMoney(m.net)}</td>
@@ -358,6 +376,10 @@ export default function SalesExpenseModule({ shop, daily, ledgerEntries, supplie
               <label className={labelClass} htmlFor="monthly-salary">Monthly Salary</label>
               <AmountInput id="monthly-salary" value={salary} onChange={setSalary} className={inputClass} />
             </div>
+            <div>
+              <label className={labelClass} htmlFor="other-monthly">Other Monthly Expense</label>
+              <AmountInput id="other-monthly" value={otherMonthly} onChange={setOtherMonthly} className={inputClass} />
+            </div>
             <button type="submit" disabled={setBusy} className={`${primaryBtn} disabled:opacity-60`}>{setBusy ? "Saving..." : "Save"}</button>
             {setMsg && <p className="text-sm font-medium text-emerald-700">{setMsg}</p>}
           </div>
@@ -369,6 +391,7 @@ export default function SalesExpenseModule({ shop, daily, ledgerEntries, supplie
             {[
               ["Rent", m.rentTotal],
               ["Salary", m.salary],
+              ...m.extras.map((x) => [x.name, x.amount]),
               ["Supplier Payments", m.supplierTotal],
               ["Other Expenses", m.otherTotal],
               ["Total Expenses", m.totalExpenses, true],

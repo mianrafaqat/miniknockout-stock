@@ -11,7 +11,7 @@ export const currentMonth = () => today().slice(0, 7);
 
 // Cash view: rent is charged for every day of the month; supplier cost counts only when PAID
 // (ledger debits), never the credit bill, so a purchase on credit is not counted twice.
-export function buildMonth({ month, dailyRent, monthlySalary, daily, ledgerEntries, suppliers = [] }) {
+export function buildMonth({ month, dailyRent, monthlySalary, monthlyExpenses = [], daily, ledgerEntries, suppliers = [] }) {
   const [y, m] = month.split("-").map(Number);
   const days = new Date(y, m, 0).getDate();
   const byDate = {};
@@ -53,13 +53,16 @@ export function buildMonth({ month, dailyRent, monthlySalary, daily, ledgerEntri
   const rentTotal = sum("rent");
   const supplierTotal = sum("supplierPaid");
   const otherTotal = sum("other");
-  const totalExpenses = rentTotal + monthlySalary + supplierTotal + otherTotal;
+  const extras = monthlyExpenses.filter((x) => Number(x.amount) > 0);
+  const extraTotal = extras.reduce((t, x) => t + Number(x.amount), 0);
+  const totalExpenses = rentTotal + monthlySalary + extraTotal + supplierTotal + otherTotal;
   const net = totalSales - totalExpenses;
   return {
     rows,
     totalSales,
     rentTotal,
     salary: monthlySalary,
+    extras,
     supplierTotal,
     otherTotal,
     totalExpenses,
