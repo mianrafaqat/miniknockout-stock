@@ -389,8 +389,7 @@ export default function SupplierLedgerModule({
 
             {entryKind === "purchase" ? (
               <>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div>
                   <label className={labelClass} htmlFor="purchase-item">
                     Item Purchased
                   </label>
@@ -407,7 +406,25 @@ export default function SupplierLedgerModule({
                       </option>
                     ))}
                   </select>
+              </div>
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 items-end">
+                <div>
+                  <label className={labelClass} htmlFor="p-sets">Total Sets</label>
+                  <AmountInput integer id="p-sets" value={sets} placeholder="e.g. 5" className={inputClass}
+                    onChange={(v) => (setSets(v), calc(v, perSet, pricePc))} />
                 </div>
+                <div>
+                  <label className={labelClass} htmlFor="p-per">Pieces in One Set</label>
+                  <AmountInput integer id="p-per" value={perSet} placeholder="e.g. 12" className={inputClass}
+                    onChange={(v) => (setPerSet(v), calc(sets, v, pricePc))} />
+                </div>
+                <div className="">
+                  <label className={labelClass} htmlFor="p-price">Price of One Piece</label>
+                  <AmountInput id="p-price" value={pricePc} placeholder="e.g. 850" className={inputClass}
+                    onChange={(v) => (setPricePc(v), calc(sets, perSet, v))} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelClass} htmlFor="purchase-qty">
                     Quantity (pcs)
@@ -420,25 +437,7 @@ export default function SupplierLedgerModule({
                     className={inputClass}
                   />
                 </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className={labelClass} htmlFor="p-sets">Total Sets</label>
-                  <AmountInput integer id="p-sets" value={sets} placeholder="e.g. 5" className={inputClass}
-                    onChange={(v) => (setSets(v), calc(v, perSet, pricePc))} />
-                </div>
-                <div>
-                  <label className={labelClass} htmlFor="p-per">Pieces in One Set</label>
-                  <AmountInput integer id="p-per" value={perSet} placeholder="e.g. 12" className={inputClass}
-                    onChange={(v) => (setPerSet(v), calc(sets, v, pricePc))} />
-                </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className={labelClass} htmlFor="p-price">Price of One Piece</label>
-                  <AmountInput id="p-price" value={pricePc} placeholder="e.g. 850" className={inputClass}
-                    onChange={(v) => (setPricePc(v), calc(sets, perSet, v))} />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
+
                 <div>
                   <label className={labelClass} htmlFor="bill-amt">
                     Purchase Bill (Credit)
@@ -451,7 +450,8 @@ export default function SupplierLedgerModule({
                     className={inputClass}
                   />
                 </div>
-                <div>
+              </div>
+              <div>
                   <label className={labelClass} htmlFor="paid-with-bill">
                     Paid Now (Debit, Optional)
                   </label>
@@ -462,7 +462,6 @@ export default function SupplierLedgerModule({
                     placeholder="0"
                     className={inputClass}
                   />
-                </div>
               </div>
               </>
             ) : (
