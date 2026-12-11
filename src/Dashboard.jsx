@@ -102,6 +102,7 @@ export default function Dashboard({ user, onSignOut, nav, store }) {
             key={shopId}
             shopName={shop.name}
             editId={editId}
+            onOpenSupplier={(id) => (window.location.hash = id ? `/${shopId}/suppliers/${id}` : `/${shopId}/suppliers`)}
             items={items}
             suppliers={suppliers}
             ledgerEntries={ledgerEntries}

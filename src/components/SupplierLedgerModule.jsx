@@ -21,6 +21,7 @@ const formatMoney = (val) =>
 
 export default function SupplierLedgerModule({
   editId,
+  onOpenSupplier,
   shopName,
   items,
   suppliers,
@@ -32,19 +33,12 @@ export default function SupplierLedgerModule({
   onUpdateSupplier,
 }) {
   const { confirm, ask, alert } = useDialog();
-  const [supBusy, runSup] = useBusy();
   const [entryBusy, runEntry] = useBusy();
-  const [supplierName, setSupplierName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [openingBalance, setOpeningBalance] = useState("");
 
-  const [supErr, setSupErr] = useState("");
   const [entryErr, setEntryErr] = useState("");
-  const [selectedSupplierId, setSelectedSupplierId] = useState("");
   const [from, setFrom] = useState(""); // statement period, inclusive; "" = open ended
   const [to, setTo] = useState("");
   const [pdfBusy, runPdf] = useBusy();
-  const [view, setView] = useState("all"); // which ledger is shown: "all" or a supplier id
   const [entryKind, setEntryKind] = useState("purchase");
   const [date, setDate] = useState(today);
   const [description, setDescription] = useState("");
@@ -56,34 +50,47 @@ export default function SupplierLedgerModule({
   const entryFormRef = useRef(null);
 
   const activeItemId = items.some((i) => i.id === itemId) ? itemId : items[0]?.id || "";
-  const viewId = suppliers.some((x) => x.id === view) ? view : "all";
+  // The URL segment is either a supplier id (open that supplier) or a purchase id (edit it, inside its supplier).
+  const viewId = suppliers.some((x) => x.id === editId)
+    ? editId
+    : ledgerEntries.find((e) => e.id === editId)?.supplierId || "all";
   // The entry form defaults to the supplier being viewed, until you pick another in the form.
-  const activeSupplierId = suppliers.some((x) => x.id === selectedSupplierId)
-    ? selectedSupplierId
-    : suppliers.some((x) => x.id === viewId)
-      ? viewId
-      : suppliers[0]?.id || "";
+  const activeSupplierId = suppliers.some((x) => x.id === viewId) ? viewId : "";
 
   const SAVE_FAIL = "Could not save. Check your internet connection and try again.";
 
   const supplierTaken = (name, exceptId) =>
     suppliers.some((x) => x.id !== exceptId && x.name.trim().toLowerCase() === name.trim().toLowerCase());
 
-  const handleCreateSupplier = (e) => {
-    e.preventDefault();
-    if (!supplierName.trim()) return setSupErr("Enter the supplier name before adding.");
-    if (supplierTaken(supplierName)) return setSupErr(`"${supplierName.trim()}" is already in your supplier list.`);
-    return runSup(async () => {
-      try {
-        await onAddSupplier({ name: supplierName, phone, openingBalance });
-        setSupplierName("");
-        setPhone("");
-        setOpeningBalance("");
-        setSupErr("");
-      } catch {
-        setSupErr(SAVE_FAIL);
+  const addSupplier = async () => {
+    let v = ["", "", ""];
+    for (;;) {
+      v = await ask({
+        title: "Add supplier",
+        confirmText: "Add Supplier",
+        fields: [
+          { label: "Supplier name", value: v[0], placeholder: "e.g. City Garments" },
+          { label: "Phone (optional)", value: v[1], placeholder: "0300-0000000" },
+          { label: "Opening balance (optional)", value: v[2], placeholder: "0", amount: true },
+        ],
+      });
+      if (!v) return;
+      const problem = !v[0].trim()
+        ? "Enter the supplier name before adding."
+        : supplierTaken(v[0])
+          ? `"${v[0].trim()}" is already in your supplier list.`
+          : "";
+      if (problem) {
+        await alert({ title: "Can't add supplier", message: problem });
+        continue;
       }
-    });
+      try {
+        await onAddSupplier({ name: v[0], phone: v[1], openingBalance: v[2] });
+        return;
+      } catch {
+        await alert({ title: "Could not save", message: SAVE_FAIL });
+      }
+    }
   };
 
   const activeSupplier = suppliers.find((x) => x.id === viewId); // undefined while viewing All
@@ -130,8 +137,6 @@ export default function SupplierLedgerModule({
   const startEdit = (row) => {
     const target = row.purchaseId ? ledgerEntries.find((e) => e.id === row.purchaseId) || row : row;
     setEntryErr("");
-    setSelectedSupplierId(target.supplierId);
-    setView(target.supplierId);
     setDate(target.date);
     setEditingId(target.id);
     if (target.type === "purchase") {
@@ -249,10 +254,9 @@ export default function SupplierLedgerModule({
       .sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
   }, [suppliers, ledgerEntries]);
   const totalPayable = summary.reduce((t, x) => t + x.balance, 0);
-  const ledgerRef = useRef(null);
   const openLedger = (id) => {
-    setView(id);
-    ledgerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    onOpenSupplier(id);
+    window.scrollTo({ top: 0 });
   };
 
   const statement = useMemo(() => buildStatement(supplierRows, from, to), [supplierRows, from, to]);
@@ -296,68 +300,18 @@ export default function SupplierLedgerModule({
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 md:grid-cols-2">
-        <form onSubmit={handleCreateSupplier} className={cardClass}>
-          <h2 className="text-base font-semibold text-emerald-950">Add Supplier</h2>
-          <p className="mt-0.5 text-xs text-emerald-800/75">
-            Create a supplier account for your shop ledger.
-          </p>
+      {!activeSupplier && (
+        <button type="button" onClick={addSupplier} className={`${primaryBtn} w-full sm:w-auto`}>
+          + Add Supplier
+        </button>
+      )}
 
-          <div className="mt-4 space-y-3.5">
-            <div>
-              <label className={labelClass} htmlFor="sup-name">
-                Supplier Name
-              </label>
-              <input
-                id="sup-name"
-                type="text"
-                value={supplierName}
-                onChange={(e) => setSupplierName(e.target.value)}
-                placeholder="e.g. City Garments"
-                className={inputClass}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass} htmlFor="sup-phone">
-                  Phone (Optional)
-                </label>
-                <input
-                  id="sup-phone"
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="0300-0000000"
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label className={labelClass} htmlFor="sup-opening">
-                  Opening Balance
-                </label>
-                <AmountInput
-                  id="sup-opening"
-                  value={openingBalance}
-                  onChange={setOpeningBalance}
-                  placeholder="0"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            {supErr && (
-              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                {supErr}
-              </p>
-            )}
-            <button type="submit" disabled={supBusy} className={`${primaryBtn} disabled:opacity-60`}>
-              {supBusy ? "Saving..." : "Add Supplier"}
-            </button>
-          </div>
-        </form>
-
+      {activeSupplier && (
+        <button type="button" onClick={() => onOpenSupplier(null)} className="text-sm font-medium text-emerald-700 hover:underline cursor-pointer">
+          ← All suppliers
+        </button>
+      )}
+      {activeSupplier && (
         <form ref={entryFormRef} onSubmit={handleCreateEntry} className={cardClass}>
           <h2 className="text-base font-semibold text-emerald-950">
             {editingId ? "Edit Entry" : "Record Purchase or Payment"}
@@ -368,11 +322,6 @@ export default function SupplierLedgerModule({
               : "Log stock purchase (Credit) or payment made (Debit)."}
           </p>
 
-          {suppliers.length === 0 && (
-            <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              No suppliers yet. Add a supplier in "Add Supplier" first, then you can record purchases and payments.
-            </p>
-          )}
           {suppliers.length > 0 && entryKind === "purchase" && items.length === 0 && (
             <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               No stock items yet. Add the item in the Stock tab first so a purchase can update your stock.
@@ -381,30 +330,7 @@ export default function SupplierLedgerModule({
 
           <div className="mt-4 space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass} htmlFor="ledger-sup">
-                  Supplier
-                </label>
-                <select
-                  id="ledger-sup"
-                  value={activeSupplierId}
-                  onChange={(e) => setSelectedSupplierId(e.target.value)}
-                  className={inputClass}
-                  disabled={suppliers.length === 0}
-                >
-                  {suppliers.length === 0 ? (
-                    <option value="">Add a supplier first</option>
-                  ) : (
-                    suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              <div>
+              <div className="col-span-2 sm:col-span-1">
                 <label className={labelClass} htmlFor="ledger-date">
                   Date
                 </label>
@@ -556,9 +482,8 @@ export default function SupplierLedgerModule({
             </div>
           </div>
         </form>
-      </div>
-
-      <section ref={ledgerRef} className={cardClass}>
+      )}
+      <section className={cardClass}>
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-emerald-100 pb-4">
           <div>
             <h2 className="text-base font-semibold text-emerald-950">
@@ -573,20 +498,6 @@ export default function SupplierLedgerModule({
 
           {suppliers.length > 0 && (
             <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
-              <select
-                aria-label="Select supplier ledger"
-                value={viewId}
-                onChange={(e) => setView(e.target.value)}
-                className="min-w-0 flex-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-base font-medium text-emerald-950 focus:border-emerald-600 focus:outline-none sm:flex-none sm:text-sm"
-              >
-                <option value="all">All suppliers</option>
-                {suppliers.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-              </select>
-
               {activeSupplier && (
                 <button type="button" onClick={editSupplier} className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer">
                   Edit supplier
@@ -640,7 +551,7 @@ export default function SupplierLedgerModule({
           {suppliers.length === 0 ? (
             <EmptyState
               title="No suppliers added yet"
-              message="Add a supplier above to start maintaining a debit/credit ledger."
+              message="Add a supplier below to start maintaining a debit/credit ledger."
             />
           ) : viewId === "all" ? (
             <ul className="divide-y divide-emerald-100">
@@ -758,6 +669,7 @@ export default function SupplierLedgerModule({
           )}
         </div>
       </section>
+
     </div>
   );
 }

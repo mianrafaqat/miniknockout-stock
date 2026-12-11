@@ -1,10 +1,11 @@
+import AmountInput from "./AmountInput";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 const DialogContext = createContext(null);
 
 // In-app replacements for window.confirm / prompt / alert (they look the same on every phone and match the app).
 //   confirm({ title, message, confirmText, danger }) -> true | false
-//   ask({ title, message, fields: [{ label, value }], confirmText }) -> string[] | null
+//   ask({ title, message, fields: [{ label, value, placeholder, amount }], confirmText }) -> string[] | null
 //   alert({ title, message }) -> undefined
 export const useDialog = () => useContext(DialogContext);
 
@@ -47,13 +48,18 @@ function DialogBox({ dialog, onClose }) {
         {fields.map((f, i) => (
           <div key={f.label} className="mt-4">
             <label className="mb-1.5 block text-sm font-medium text-emerald-900" htmlFor={`dlg-${i}`}>{f.label}</label>
-            <input
-              id={`dlg-${i}`}
-              ref={i === 0 ? firstRef : null}
-              value={values[i]}
-              onChange={(e) => setValues((v) => v.map((x, j) => (j === i ? e.target.value : x)))}
-              className={inputClass}
-            />
+            {f.amount ? (
+              <AmountInput id={`dlg-${i}`} value={values[i]} placeholder={f.placeholder} onChange={(v) => setValues((a) => a.map((x, j) => (j === i ? v : x)))} className={inputClass} />
+            ) : (
+              <input
+                id={`dlg-${i}`}
+                ref={i === 0 ? firstRef : null}
+                value={values[i]}
+                placeholder={f.placeholder}
+                onChange={(e) => setValues((v) => v.map((x, j) => (j === i ? e.target.value : x)))}
+                className={inputClass}
+              />
+            )}
           </div>
         ))}
         <div className="mt-5 flex gap-2">
