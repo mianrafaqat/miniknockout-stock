@@ -46,6 +46,9 @@ export default function SupplierLedgerModule({
   const [paidAmount, setPaidAmount] = useState("");
   const [itemId, setItemId] = useState("");
   const [quantity, setQuantity] = useState("");
+  const [sets, setSets] = useState("");
+  const [perSet, setPerSet] = useState("");
+  const [pricePc, setPricePc] = useState("");
   const [editingId, setEditingId] = useState(null);
   const entryFormRef = useRef(null);
 
@@ -113,7 +116,18 @@ export default function SupplierLedgerModule({
     }
   };
 
+  // Sets x pieces per set fills Quantity; with a price per piece it also fills the bill. Both stay editable.
+  const calc = (n, per, price) => {
+    const qty = (Number(n) || 0) * (Number(per) || 0);
+    if (qty > 0) {
+      setQuantity(String(qty));
+      if (Number(price) > 0) setBillAmount(String(Math.round(qty * Number(price) * 100) / 100));
+    }
+  };
+  const clearSets = () => (setSets(""), setPerSet(""), setPricePc(""));
+
   const cancelEdit = () => {
+    clearSets();
     setEditingId(null);
     setEntryErr("");
     setQuantity("");
@@ -137,6 +151,7 @@ export default function SupplierLedgerModule({
   const startEdit = (row) => {
     const target = row.purchaseId ? ledgerEntries.find((e) => e.id === row.purchaseId) || row : row;
     setEntryErr("");
+    clearSets();
     setDate(target.date);
     setEditingId(target.id);
     if (target.type === "purchase") {
@@ -213,6 +228,7 @@ export default function SupplierLedgerModule({
         if (editingId) await onUpdateLedgerEntry(editingId, payload);
         else await onAddLedgerEntry(payload);
         setEditingId(null);
+        clearSets();
         setQuantity("");
         setDescription("");
         setBillAmount("");
@@ -405,6 +421,23 @@ export default function SupplierLedgerModule({
                   />
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className={labelClass} htmlFor="p-sets">Total Sets</label>
+                  <AmountInput integer id="p-sets" value={sets} placeholder="e.g. 5" className={inputClass}
+                    onChange={(v) => (setSets(v), calc(v, perSet, pricePc))} />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="p-per">Pieces in One Set</label>
+                  <AmountInput integer id="p-per" value={perSet} placeholder="e.g. 12" className={inputClass}
+                    onChange={(v) => (setPerSet(v), calc(sets, v, pricePc))} />
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className={labelClass} htmlFor="p-price">Price of One Piece</label>
+                  <AmountInput id="p-price" value={pricePc} placeholder="e.g. 850" className={inputClass}
+                    onChange={(v) => (setPricePc(v), calc(sets, perSet, v))} />
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelClass} htmlFor="bill-amt">
@@ -534,9 +567,6 @@ export default function SupplierLedgerModule({
                   {label}
                 </button>
               ))}
-              <button type="button" onClick={sharePdf} disabled={pdfBusy} className={`${primaryBtn} ml-auto disabled:opacity-60`}>
-                {pdfBusy ? "Preparing..." : "Share PDF"}
-              </button>
             </div>
             {filtered && (
               <p className="mt-3 text-xs text-emerald-900/80">
@@ -668,6 +698,13 @@ export default function SupplierLedgerModule({
             </>
           )}
         </div>
+        {activeSupplier && supplierRows.length > 0 && (
+          <div className="mt-5 border-t border-emerald-100 pt-4">
+            <button type="button" onClick={sharePdf} disabled={pdfBusy} className={`${primaryBtn} w-full sm:w-auto disabled:opacity-60`}>
+              {pdfBusy ? "Preparing..." : filtered ? "Share PDF (selected dates)" : "Share PDF"}
+            </button>
+          </div>
+        )}
       </section>
 
     </div>
