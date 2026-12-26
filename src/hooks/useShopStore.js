@@ -173,6 +173,19 @@ export function useShopStore(shopId, uid) {
   }, [shopId, uid]);
 
   const renameItem = useCallback((id, name) => updateDoc(doc(db, "stock_items", id), { name: name.trim() }), []);
+  const deleteSupplier = useCallback(
+    async (id) => {
+      const rows = ledgerEntries.filter((e) => e.supplierId === id);
+      // Purchases and payments are history (and stock depends on them); only the opening-balance row goes with the supplier.
+      if (rows.some((e) => e.type !== "opening")) throw new Error("in-use");
+      const batch = writeBatch(db);
+      rows.forEach((e) => batch.delete(doc(db, "supplier_ledger", e.id)));
+      batch.delete(doc(db, "suppliers", id));
+      await batch.commit();
+    },
+    [ledgerEntries]
+  );
+
   const deleteItem = useCallback(
     async (id) => {
       // An item with counts or purchases is history; deleting it would orphan those rows.
@@ -376,6 +389,7 @@ export function useShopStore(shopId, uid) {
     deleteLedgerEntry,
     renameItem,
     deleteItem,
+    deleteSupplier,
     deleteCount,
     updateSupplier,
     renameShop,

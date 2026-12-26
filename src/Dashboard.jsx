@@ -30,6 +30,7 @@ export default function Dashboard({ user, onSignOut, nav, store }) {
     deleteLedgerEntry,
     renameItem,
     deleteItem,
+    deleteSupplier,
     deleteCount,
     updateSupplier,
     renameShop,
@@ -111,6 +112,7 @@ export default function Dashboard({ user, onSignOut, nav, store }) {
             onUpdateLedgerEntry={updateLedgerEntry}
             onDeleteLedgerEntry={deleteLedgerEntry}
             onUpdateSupplier={updateSupplier}
+            onDeleteSupplier={deleteSupplier}
           />
         )}
       </main>

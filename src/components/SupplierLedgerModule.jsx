@@ -31,6 +31,7 @@ export default function SupplierLedgerModule({
   onUpdateLedgerEntry,
   onDeleteLedgerEntry,
   onUpdateSupplier,
+  onDeleteSupplier,
 }) {
   const { confirm, ask, alert } = useDialog();
   const [entryBusy, runEntry] = useBusy();
@@ -116,15 +117,38 @@ export default function SupplierLedgerModule({
     }
   };
 
-  // Sets x pieces per set fills Quantity; with a price per piece it also fills the bill. Both stay editable.
+  // Sets x pieces per set fills Quantity; Quantity x price per piece fills the bill. Both stay editable.
+  const fillBill = (qty, price) => {
+    if (Number(qty) > 0 && Number(price) > 0) setBillAmount(String(Math.round(Number(qty) * Number(price) * 100) / 100));
+  };
   const calc = (n, per, price) => {
-    const qty = (Number(n) || 0) * (Number(per) || 0);
-    if (qty > 0) {
-      setQuantity(String(qty));
-      if (Number(price) > 0) setBillAmount(String(Math.round(qty * Number(price) * 100) / 100));
-    }
+    const qty = Number(n) * Number(per);
+    if (qty > 0) setQuantity(String(qty));
+    fillBill(qty > 0 ? qty : quantity, price);
   };
   const clearSets = () => (setSets(""), setPerSet(""), setPricePc(""));
+
+  const removeSupplier = async () => {
+    const ok = await confirm({
+      title: `Delete ${activeSupplier.name}?`,
+      message: "This removes the supplier from your list. It can't be undone.",
+      confirmText: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await onDeleteSupplier(activeSupplier.id);
+      onOpenSupplier(null);
+    } catch (err) {
+      alert({
+        title: "Can't delete this supplier",
+        message:
+          err.message === "in-use"
+            ? "This supplier has purchases or payments. Delete those entries from the ledger first, then delete the supplier."
+            : SAVE_FAIL,
+      });
+    }
+  };
 
   const cancelEdit = () => {
     clearSets();
@@ -432,7 +456,7 @@ export default function SupplierLedgerModule({
                   <AmountInput integer
                     id="purchase-qty"
                     value={quantity}
-                    onChange={setQuantity}
+                    onChange={(v) => (setQuantity(v), fillBill(v, pricePc))}
                     placeholder="e.g. 60"
                     className={inputClass}
                   />
@@ -531,9 +555,14 @@ export default function SupplierLedgerModule({
           {suppliers.length > 0 && (
             <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
               {activeSupplier && (
+                <>
                 <button type="button" onClick={editSupplier} className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer">
                   Edit supplier
                 </button>
+                <button type="button" onClick={removeSupplier} className="text-xs font-medium text-red-700 hover:underline cursor-pointer">
+                  Delete supplier
+                </button>
+                </>
               )}
 
               <div className="w-full rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2 text-right sm:w-auto">
